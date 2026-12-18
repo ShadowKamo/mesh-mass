@@ -1,4 +1,4 @@
-param([string]$Model)
+﻿param([string]$Model)
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
@@ -126,7 +126,7 @@ $timer.Add_Tick({
     $timer.Stop()
     try{
         $out=Join-Path $script:tempDir 'result.json'
-        if(-not (Test-Path -LiteralPath $out)){throw ('Blender did not return a result. '+(Get-Content (Join-Path $script:tempDir 'stderr.txt') -Raw -ErrorAction SilentlyContinue))}
+        if(-not (Test-Path -LiteralPath $out)){throw ('Measurement engine did not return a result. '+(Get-Content (Join-Path $script:tempDir 'stderr.txt') -Raw -ErrorAction SilentlyContinue))}
         $r=Get-Content -LiteralPath $out -Raw | ConvertFrom-Json
         if($r.error){throw $r.error}
         $script:result=$r
@@ -147,13 +147,23 @@ function Load-Model([string]$path) {
     if($script:proc){return}
     if(-not (Test-Path -LiteralPath $path -PathType Leaf)){return}
     $path=(Get-Item -LiteralPath $path).FullName
-    if([IO.Path]::GetExtension($path).ToLowerInvariant() -notin @('.blend','.obj','.stl','.ply','.fbx','.glb','.gltf')){
-        $status.Text='Unsupported format. Use BLEND, OBJ, STL, PLY, FBX, GLB or GLTF.';return
+    if([IO.Path]::GetExtension($path).ToLowerInvariant() -notin @('.blend','.obj','.stl','.ply','.fbx','.glb','.gltf','.step','.stp')){
+        $status.Text='Unsupported format. Use BLEND, OBJ, STL, PLY, FBX, GLB, GLTF, STEP or STP.';return
     }
     $script:result=$null; $copy.Enabled=$false
     $file.Text=$path; $volume.Text='Volume: --';$mass.Text='Estimated mass: --'
     $status.Text='Measuring in Blender...';$details.Clear();$open.Enabled=$false
     try{
+        if([IO.Path]::GetExtension($path).ToLowerInvariant() -in @('.step','.stp')){
+            $status.Text='Measuring CAD solids...'
+            $python=$env:MESH_MASS_CAD_PYTHON
+            if(-not $python){$python=Join-Path $PSScriptRoot '.venv\Scripts\python.exe'}
+            if(-not (Test-Path -LiteralPath $python)){throw 'STEP requires CadQuery. See README for setup.'}
+            $script:tempDir=Join-Path ([IO.Path]::GetTempPath()) ('MeshMass-'+[guid]::NewGuid().ToString('N'))
+            New-Item -Path $script:tempDir -ItemType Directory | Out-Null
+            $arg='"'+(Join-Path $PSScriptRoot 'measure_step.py')+'" "'+$path+'" "'+(Join-Path $script:tempDir 'result.json')+'"'
+            $script:proc=Start-Process -FilePath $python -ArgumentList $arg -PassThru -WindowStyle Hidden -RedirectStandardError (Join-Path $script:tempDir 'stderr.txt')
+        }else{
         $blender=(Get-Command blender.exe -ErrorAction SilentlyContinue).Source
         if(-not $blender){
             $blender=Get-ChildItem 'C:\Program Files\Blender Foundation' -Filter blender.exe -Recurse -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
@@ -165,12 +175,13 @@ function Load-Model([string]$path) {
         $out=Join-Path $script:tempDir 'result.json'
         $arg='--background --factory-startup --disable-autoexec --python "'+$py+'" -- "'+$path+'" "'+$out+'"'
         $script:proc=Start-Process -FilePath $blender -ArgumentList $arg -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $script:tempDir 'stdout.txt') -RedirectStandardError (Join-Path $script:tempDir 'stderr.txt')
+        }
         $timer.Start()
     }catch{$status.Text='Measurement failed.';$details.Text=$_.Exception.Message;$open.Enabled=$true;Clear-Temp}
 }
 $open.Add_Click({
     $dialog=New-Object Windows.Forms.OpenFileDialog
-    $dialog.Filter='3D models|*.blend;*.obj;*.stl;*.ply;*.fbx;*.glb;*.gltf|All files|*.*'
+    $dialog.Filter='3D models|*.blend;*.obj;*.stl;*.ply;*.fbx;*.glb;*.gltf;*.step;*.stp|All files|*.*'
     if($dialog.ShowDialog() -eq 'OK'){Load-Model $dialog.FileName}
     $dialog.Dispose()
 })
@@ -185,6 +196,7 @@ $copy.Add_Click({[Windows.Forms.Clipboard]::SetText(($file.Text,$volume.Text,$ma
 $form.Add_FormClosing({$timer.Stop(); if($script:proc -and -not $script:proc.HasExited){$script:proc.Kill();$script:proc.WaitForExit()};Clear-Temp})
 if($Model){$form.Add_Shown({Load-Model $Model})}
 [void]$form.ShowDialog()
+
 
 
 

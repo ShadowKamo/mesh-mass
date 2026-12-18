@@ -32,3 +32,5 @@ https://senior-secondary.scsa.wa.edu.au/__data/assets/pdf_file/0006/1157568/2025
 Other presets use rounded, typical engineering values.
 
 
+
+STEP/STP: install Python 3.12, run py -3.12 -m venv .venv then .venv\Scripts\python.exe -m pip install cadquery. Alternatively set MESH_MASS_CAD_PYTHON to an existing CadQuery Python executable. CAD volumes use millimetres; overlapping solids are summed.
